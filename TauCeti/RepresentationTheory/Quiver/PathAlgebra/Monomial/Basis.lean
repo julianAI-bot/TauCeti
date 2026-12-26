@@ -5,6 +5,8 @@ Authors: The Tau Ceti contributors
 -/
 module
 
+import Mathlib.Data.Fintype.Lattice
+import TauCeti.Combinatorics.Quiver.Path.Factor
 public import Mathlib.LinearAlgebra.FreeModule.StrongRankCondition
 import TauCeti.RepresentationTheory.Quiver.PathAlgebra.Coordinates
 public import TauCeti.RepresentationTheory.Quiver.PathAlgebra.Monomial.Basic
@@ -18,6 +20,8 @@ coordinates of a representative are its original path coordinates restricted to 
 
 public section
 
+open _root_.Quiver
+
 namespace TauCeti.PathAlgebra
 
 universe u v w
@@ -27,6 +31,46 @@ variable {k : Type w} {Q : Type u} [Quiver.{v} Q] [Finite Q]
 /-- A path that survives in the quotient by the ideal `I`. -/
 abbrev SurvivingPath [Semiring k] (I : Ideal (pathAlgebra k Q)) :=
   {p : Quiver.TotalPath Q // (ofPath p : pathAlgebra k Q) ∉ I}
+
+/-- No strictly longer surviving path contains this one. This includes the trivial
+path of an isolated surviving vertex. -/
+def SurvivingPath.IsMaximal [Semiring k] {I : Ideal (pathAlgebra k Q)}
+    (p : SurvivingPath I) : Prop :=
+  ∀ m : SurvivingPath I, m.val ∈ Quiver.TotalPath.pathsContaining {p.val} →
+    m.val.2.2.length ≤ p.val.2.2.length
+
+/-- A surviving path is maximal precisely when both flanking paths in every
+surviving extension have length zero. -/
+theorem SurvivingPath.isMaximal_iff [Semiring k] {I : Ideal (pathAlgebra k Q)}
+    (p : SurvivingPath I) :
+    p.IsMaximal ↔ ∀ (m : SurvivingPath I) (l : _root_.Quiver.Path m.val.1 p.val.1)
+      (r : _root_.Quiver.Path p.val.2.1 m.val.2.1),
+      m.val.2.2 = (l.comp p.val.2.2).comp r → l.length = 0 ∧ r.length = 0 := by
+  simp only [SurvivingPath.IsMaximal, Quiver.TotalPath.mem_pathsContaining_iff,
+    Set.mem_singleton_iff, exists_eq_left]
+  constructor
+  · intro h m l r he
+    have hl := h m ⟨l, r, he⟩
+    rw [he, Path.length_comp, Path.length_comp] at hl
+    omega
+  · rintro h m ⟨l, r, he⟩
+    obtain ⟨hl, hr⟩ := h m l r he
+    simp [he, Path.length_comp, hl, hr]
+
+/-- Every surviving path occurs in a maximal one when the surviving set is finite. -/
+theorem SurvivingPath.exists_isMaximal [Semiring k] {I : Ideal (pathAlgebra k Q)}
+    [Finite (SurvivingPath I)] (p : SurvivingPath I) :
+    ∃ m : SurvivingPath I, m.IsMaximal ∧
+      m.val ∈ Quiver.TotalPath.pathsContaining {p.val} := by
+  let S := {m : SurvivingPath I | m.val ∈ Quiver.TotalPath.pathsContaining {p.val}}
+  have hp : p ∈ S := Path.isInfix_iff_mem_pathsContaining.mp (.refl p.val.2.2)
+  have : Nonempty S := ⟨⟨p, hp⟩⟩
+  obtain ⟨⟨m, hm⟩, hmax⟩ := Finite.exists_max (fun q : S => q.val.val.2.2.length)
+  refine ⟨m, ?_, hm⟩
+  intro n hn
+  have hpm : Path.IsInfix p.val.2.2 m.val.2.2 := Path.isInfix_iff_mem_pathsContaining.mpr hm
+  have hmn : Path.IsInfix m.val.2.2 n.val.2.2 := Path.isInfix_iff_mem_pathsContaining.mpr hn
+  exact hmax ⟨n, Path.isInfix_iff_mem_pathsContaining.mp (hpm.trans hmn)⟩
 
 variable [Ring k] {I : Ideal (pathAlgebra k Q)}
 
@@ -54,6 +98,26 @@ theorem IsMonomialIdeal.quotientBasis_repr_ideal_mk [I.IsTwoSided] (h : IsMonomi
     h.quotientBasis.repr (Ideal.Quotient.mk I x) p = (pathAlgebraBasis k Q).repr x p.val := by
   rw [IsMonomialIdeal.quotientBasis, pathQuotientBasis_repr_ideal_mk, pathCoords_apply,
     Finsupp.subtypeDomain_apply]
+
+/-- A dual path tests whether the product of two path classes is the given path.
+A noncomposable pair and a product killed by the ideal both give zero. -/
+theorem IsMonomialIdeal.coord_mul_mk_ofPath [I.IsTwoSided] (h : IsMonomialIdeal I)
+    (m : SurvivingPath I)
+    (x y : Quiver.TotalPath Q) [Decidable (x.mul? y = some m.val)] :
+    h.quotientBasis.coord m (Ideal.Quotient.mk I (ofPath x) * Ideal.Quotient.mk I (ofPath y)) =
+      if x.mul? y = some m.val then 1 else 0 := by
+  classical
+  rw [← map_mul, Module.Basis.coord_apply, h.quotientBasis_repr_ideal_mk, ofPath_mul_ofPath]
+  split
+  next he => rw [he, Option.elim_some, ofPath_eq_single, pathAlgebraBasis_repr_single,
+      Finsupp.single_eq_same]
+  next he =>
+    cases heq : x.mul? y with
+    | none => simp
+    | some z =>
+      rw [Option.elim_some, ofPath_eq_single, pathAlgebraBasis_repr_single,
+        Finsupp.single_eq_of_ne]
+      exact fun hz => he (heq.trans (congrArg some hz.symm))
 
 /-- A surviving path represents its corresponding basis vector in the quotient. -/
 @[simp]
